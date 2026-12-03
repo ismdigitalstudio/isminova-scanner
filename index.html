@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISMINOVA Smart Auto Scanner</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff8ff;color:#334155;font-family:Arial,sans-serif}
+header{background:linear-gradient(135deg,#d6efff,#96cce9);padding:28px 15px;text-align:center}
+h1{font-size:32px;margin:12px}
+small{letter-spacing:2px}
+.badge{display:inline-block;background:#dcfce7;color:#166534;padding:9px 16px;border-radius:30px;margin-top:15px;font-size:12px}
+main{max-width:650px;margin:auto;padding:16px}
+.card{background:white;border-radius:22px;padding:20px;margin-bottom:16px;border:1px solid #dce7ef;box-shadow:0 5px 20px #94b9d520}
+label{display:block;font-weight:bold;margin:12px 0 8px}
+input,select{width:100%;padding:13px;border:1px solid #cbdce8;border-radius:12px;font-size:16px;background:#f5fbff}
+button{width:100%;padding:15px;border:0;border-radius:12px;background:#a7d8f0;color:#23445b;font-weight:bold;font-size:15px;margin-top:10px}
+button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#eff8ff;padding:15px;border-radius:14px;text-align:center}
+.stat b{display:block;font-size:28px;margin:8px}
+.frame{position:relative;background:#dceaf5;border:4px solid #b7d8eb;border-radius:16px;overflow:hidden}
+video{width:100%;display:block;min-height:200px}
+.frame.success{border-color:#22c55e}
+#status{background:#eff8ff;padding:15px;border-radius:12px;text-align:center;margin:12px 0}
+#preview img{width:100%;border-radius:12px;margin-top:15px}
+#count{font-size:35px;color:#397fa6}
+footer{text-align:center;font-size:12px;color:#64748b;padding:25px}
+</style>
+</head>
+<body>
+
+<header>
+<small>ISM DIGITAL LEARNING STUDIO</small>
+<h1>ISMINOVA</h1>
+<div>AI EXAM SCANNER</div>
+<div class="badge">SMART AUTO SCAN V2.0</div>
+</header>
+
+<main>
+<div class="card">
+<h2>Dashboard Guru</h2>
+<div class="grid">
+<div class="stat">Objektif<b>60</b>40 x 1,5</div>
+<div class="stat">Esai<b>40</b>5 x 8</div>
+<div class="stat">Nilai Maksimal<b>100</b></div>
+<div class="stat">KKM<b>85</b></div>
+</div>
+</div>
+
+<div class="card">
+<h2>Identitas Siswa</h2>
+<label>Kelas</label>
+<select id="kelas">
+<option value="">Pilih Kelas</option>
+<option>X</option>
+<option>XI</option>
+<option>XII</option>
+</select>
+<label>Nama Siswa</label>
+<input id="nama" placeholder="Nama siswa">
+</div>
+
+<div class="card">
+<h2>Smart Auto Scanner</h2>
+<div class="frame" id="frame">
+<video id="video" autoplay muted playsinline></video>
+</div>
+
+<div id="status">Kamera belum aktif</div>
+
+<button onclick="startScan()">Mulai Auto Scan</button>
+<button onclick="manualScan()">Tangkap Manual</button>
+<button onclick="stopScan()">Hentikan Scanner</button>
+
+<div class="stat" style="margin-top:15px">
+Halaman Terkumpul
+<b id="count">0</b>
+</div>
+
+<p>Arahkan kamera ke kertas dan tahan hingga gambar stabil. Setelah bunyi beep, balik halaman berikutnya.</p>
+
+<div id="preview"></div>
+<button onclick="resetScan()">Hapus Semua Halaman</button>
+</div>
+
+<div class="card">
+<h2>AI Smart Correction</h2>
+<p>Mesin koreksi Gemini belum dihubungkan.</p>
+<button disabled>Koreksi dengan AI</button>
+</div>
+</main>
+
+<footer>
+ISMINOVA AI EXAM SCANNER V2.0<br>
+Baby Blue Premium Edition<br>
+Powered by ISM Digital Learning Studio
+</footer>
+
+<script>
+let stream=null;
+let timer=null;
+let pages=[];
+let previous=null;
+let stable=0;
+let lastCapture=0;
+let audio=null;
+let starting=false;
+
+const video=document.getElementById('video');
+const statusBox=document.getElementById('status');
+
+async function startScan(){
+if(stream||starting)return;
+starting=true;
+try{
+audio=audio||new AudioContext();
+await audio.resume();
+stream=await navigator.mediaDevices.getUserMedia({
+video:{
+facingMode:{ideal:'environment'},
+width:{ideal:1920},
+height:{ideal:1080}
+},
+audio:false
+});
+video.srcObject=stream;
+await video.play();
+previous=null;
+stable=0;
+statusBox.textContent='Arahkan kamera ke kertas';
+timer=setInterval(checkFrame,500);
+}catch(e){
+stopScan();
+statusBox.textContent='Kamera gagal: '+e.message;
+}finally{
+starting=false;
+}
+}
+
+function signature(){
+if(!video.videoWidth)return null;
+const c=document.createElement('canvas');
+c.width=64;
+c.height=48;
+const ctx=c.getContext('2d');
+ctx.drawImage(video,0,0,64,48);
+const d=ctx.getImageData(0,0,64,48).data;
+const a=[];
+for(let i=0;i<d.length;i+=4){
+a.push((d[i]+d[i+1]+d[i+2])/3);
+}
+return a;
+}
+
+function difference(a,b){
+if(!a||!b)return 255;
+let total=0;
+for(let i=0;i<a.length;i++){
+total+=Math.abs(a[i]-b[i]);
+}
+return total/a.length;
+}
+
+function checkFrame(){
+const current=signature();
+if(!current)return;
+const motion=difference(current,previous);
+previous=current;
+if(motion<4){
+stable++;
+}else{
+stable=0;
+}
+if(stable>=4 && Date.now()-lastCapture>3500){
+const duplicate=pages.some(p=>difference(current,p.sig)<9);
+if(duplicate){
+statusBox.textContent='Halaman serupa. Silakan balik halaman.';
+}else{
+capture(current);
+}
+stable=0;
+}else if(stable<4){
+statusBox.textContent='Menunggu gambar stabil...';
+}
+}
+
+function capture(sig){
+if(!video.videoWidth)return;
+const c=document.createElement('canvas');
+c.width=video.videoWidth;
+c.height=video.videoHeight;
+c.getContext('2d').drawImage(video,0,0);
+pages.push({
+img:c.toDataURL('image/jpeg',0.9),
+sig:sig
+});
+lastCapture=Date.now();
+renderPages();
+beep();
+statusBox.textContent='BERHASIL! Halaman '+pages.length+' tersimpan.';
+document.getElementById('frame').classList.add('success');
+setTimeout(()=>{
+document.getElementById('frame').classList.remove('success');
+},1200);
+}
+
+function manualScan(){
+if(!stream){
+alert('Aktifkan kamera dahulu');
+return;
+}
+capture(signature());
+}
+
+function beep(){
+try{
+if(!audio)return;
+const o=audio.createOscillator();
+const g=audio.createGain();
+o.connect(g);
+g.connect(audio.destination);
+o.frequency.value=880;
+g.gain.value=0.15;
+o.start();
+o.stop(audio.currentTime+0.18);
+}catch(e){}
+}
+
+function renderPages(){
+document.getElementById('count').textContent=pages.length;
+const p=document.getElementById('preview');
+p.innerHTML='';
+pages.forEach((item,i)=>{
+const img=document.createElement('img');
+img.src=item.img;
+const b=document.createElement('button');
+b.textContent='Hapus Halaman '+(i+1);
+b.onclick=()=>{
+pages.splice(i,1);
+renderPages();
+};
+p.appendChild(img);
+p.appendChild(b);
+});
+}
+
+function stopScan(){
+clearInterval(timer);
+timer=null;
+if(stream){
+stream.getTracks().forEach(t=>t.stop());
+stream=null;
+}
+video.srcObject=null;
+statusBox.textContent='Scanner dihentikan';
+}
+
+function resetScan(){
+if(confirm('Hapus semua halaman?')){
+pages=[];
+previous=null;
+stable=0;
+lastCapture=0;
+renderPages();
+}
+}
+
+window.addEventListener('pagehide',stopScan);
+</script>
+</body>
+  </html>
